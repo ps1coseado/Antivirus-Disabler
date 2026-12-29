@@ -487,12 +487,16 @@ function Show-Banner {
         $bot = $rows[$line * 2 + 1]
         $sb = New-Object System.Text.StringBuilder
         for ($x = 0; $x -lt 96; $x++) {
-            $t = $palette[[Convert]::ToInt32($top[$x], 16)]
-            $b = $palette[[Convert]::ToInt32($bot[$x], 16)]
-            if ($t -eq $b) {
-                [void]$sb.Append($esc + '[48;5;' + $t + 'm ')
+            $ti = [Convert]::ToInt32($top[$x], 16)
+            $bi = [Convert]::ToInt32($bot[$x], 16)
+            if ($ti -eq 0 -and $bi -eq 0) {
+                [void]$sb.Append($esc + '[0m ')
+            } elseif ($ti -eq 0) {
+                [void]$sb.Append($esc + '[0m[38;5;' + $palette[$bi] + 'm' + [char]0x2584)
+            } elseif ($bi -eq 0) {
+                [void]$sb.Append($esc + '[0m[38;5;' + $palette[$ti] + 'm' + [char]0x2580)
             } else {
-                [void]$sb.Append($esc + '[38;5;' + $t + ';48;5;' + $b + 'm' + [char]0x2580)
+                [void]$sb.Append($esc + '[0m[38;5;' + $palette[$ti] + ';48;5;' + $palette[$bi] + 'm' + [char]0x2580)
             }
         }
         Write-Host ($sb.ToString() + $esc + '[0m')
