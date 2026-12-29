@@ -585,7 +585,7 @@ $esc = [char]27
             $thr[$idx] = $rowPart + 0.38 * ($hv / 1048575.0)
         }
     }
-    $glyphs = [char[]](@(48..57) + @(0xFF66..0xFF9D))
+    $glyphs = [char[]](@(48..57) + @(65..90))
     $glyphCount = $glyphs.Length
     $sparkChars = @('*', '+', '.', ':')
     $keysR = @(0, 150, 255, 60)
