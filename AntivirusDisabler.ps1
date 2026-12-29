@@ -405,13 +405,104 @@ function Write-ProgressLine([double]$Percent, [string]$Status, [string]$Color = 
     if ($filled -lt 0) { $filled = 0 }
     $full = [string][char]0x2588
     $empty = [string][char]0x2591
-    $text = $Status.PadRight(38)
-    Write-Host "`r[" -NoNewline -ForegroundColor Green
-    if ($filled -gt 0) { Write-Host ($full * $filled) -NoNewline -ForegroundColor Green }
-    if ($filled -lt $width) { Write-Host ($empty * ($width - $filled)) -NoNewline -ForegroundColor DarkGray }
-    Write-Host '] ' -NoNewline -ForegroundColor Green
-    Write-Host $text -NoNewline -ForegroundColor $Color
+    $esc = [char]27
+    $t = ([DateTime]::Now.Ticks % 600000000L) / 10000000.0
+    $pulse = 0.72 + 0.28 * [math]::Sin($t * 6.2)
+    $pal = @{
+        'Green'    = @(70, 245, 140)
+        'Cyan'     = @(0, 225, 255)
+        'Yellow'   = @(255, 215, 80)
+        'Red'      = @(255, 90, 90)
+        'Gray'     = @(175, 185, 205)
+        'DarkGray' = @(115, 120, 135)
+        'White'    = @(240, 244, 255)
+    }
+    $base = $pal[$Color]
+    if ($null -eq $base) { $base = @(175, 185, 205) }
+    $keys = @(@(0, 225, 255), @(150, 70, 255), @(255, 65, 190), @(60, 245, 130))
+    $br = [int](10 + 150 * (0.5 + 0.5 * [math]::Sin($t * 5.1)))
+    $bg = [int](200 + 45 * [math]::Sin($t * 5.1 + 1.0))
+    $out = New-Object System.Text.StringBuilder 2048
+    [void]$out.Append("`r")
+    [void]$out.Append($esc + '[38;2;' + $br + ';' + $bg + ';240m[')
+    for ($i = 0; $i -lt $width; $i++) {
+        if ($i -lt $filled) {
+            $p = ($i / [double]$width) * 4.0 + $t * 2.6
+            $k0 = [int][math]::Floor($p) % 4
+            $k1 = ($k0 + 1) % 4
+            $f = $p - [math]::Floor($p)
+            $c0 = $keys[$k0]
+            $c1 = $keys[$k1]
+            $r = [int](($c0[0] + ($c1[0] - $c0[0]) * $f) * $pulse)
+            $g = [int](($c0[1] + ($c1[1] - $c0[1]) * $f) * $pulse)
+            $b = [int](($c0[2] + ($c1[2] - $c0[2]) * $f) * $pulse)
+            [void]$out.Append($esc + '[38;2;' + $r + ';' + $g + ';' + $b + 'm' + $full)
+        } else {
+            [void]$out.Append($esc + '[38;2;62;68;86m' + $empty)
+        }
+    }
+    [void]$out.Append($esc + '[38;2;' + $br + ';' + $bg + ';240m] ')
+    $sr = [int]($base[0] * $pulse)
+    $sg = [int]($base[1] * $pulse)
+    $sb = [int]($base[2] * $pulse)
+    [void]$out.Append($esc + '[38;2;' + $sr + ';' + $sg + ';' + $sb + 'm' + $Status.PadRight(38) + $esc + '[0m')
+    Write-Host $out.ToString() -NoNewline
 }
+
+function Write-Typewriter([string]$Text, [string]$Color = 'Gray', [int]$DelayMs = 10) {
+    $esc = [char]27
+    $pal = @{
+        'Green'    = @(80, 240, 140)
+        'Cyan'     = @(0, 225, 255)
+        'Yellow'   = @(255, 215, 80)
+        'Red'      = @(255, 90, 90)
+        'Gray'     = @(190, 195, 210)
+        'DarkGray' = @(120, 125, 140)
+        'White'    = @(240, 244, 255)
+    }
+    $rgb = $pal[$Color]
+    if ($null -eq $rgb) { $rgb = @(190, 195, 210) }
+    $body = $esc + '[38;2;' + $rgb[0] + ';' + $rgb[1] + ';' + $rgb[2] + 'm'
+    [Console]::Out.Write($esc + '[38;2;0;225;255m[*] ')
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        [Console]::Out.Write($body + $Text[$i])
+        if ($DelayMs -gt 0) {
+            $jitter = (($i * 7) % 3) - 1
+            Start-Sleep -Milliseconds ($DelayMs + $jitter)
+        }
+    }
+    [Console]::Out.Write($esc + '[0m' + "`r`n")
+}
+
+function Show-Spinner([string]$Label = 'Iniciando', [int]$DurationMs = 900) {
+    $esc = [char]27
+    $frames = @('|', '/', '-', '\')
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $i = 0
+    [Console]::Out.Write($esc + '[?25l')
+    try {
+        while ($sw.ElapsedMilliseconds -lt $DurationMs) {
+            $k = ($sw.ElapsedMilliseconds / 90.0) % 4.0
+            $k0 = [int][math]::Floor($k) % 4
+            $k1 = ($k0 + 1) % 4
+            $c0 = $script:SpinnerKeys[$k0]
+            $c1 = $script:SpinnerKeys[$k1]
+            $f = $k - [math]::Floor($k)
+            $r = [int]($c0[0] + ($c1[0] - $c0[0]) * $f)
+            $g = [int]($c0[1] + ($c1[1] - $c0[1]) * $f)
+            $b = [int]($c0[2] + ($c1[2] - $c0[2]) * $f)
+            $ch = $frames[$i % 4]
+            [Console]::Out.Write("`r" + $esc + '[38;2;' + $r + ';' + $g + ';' + $b + 'm' + $ch + ' ' + $esc + '[38;2;205;212;235m' + $Label + '...' + $esc + '[0m' + $esc + '[K')
+            $i++
+            Start-Sleep -Milliseconds 80
+        }
+    } finally {
+        [Console]::Out.Write("`r" + $esc + '[0m' + $esc + '[K' + $esc + '[?25h')
+    }
+}
+
+$script:SpinnerKeys = @(@(0, 225, 255), @(150, 70, 255), @(255, 65, 190), @(60, 245, 130))
+
 
 function Show-Banner {
     Clear-Host
@@ -473,8 +564,50 @@ function Show-Banner {
         '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
         '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
 )
-    $palette = @(232, 237, 242, 249, 255)
-    $esc = [char]27
+$esc = [char]27
+    $rst = $esc + '[0m'
+    $upChar = [string][char]0x2580
+    $lowChar = [string][char]0x2584
+    $cells = 28 * 96
+    $top = New-Object 'int[]' $cells
+    $bot = New-Object 'int[]' $cells
+    $thr = New-Object 'double[]' $cells
+    for ($y = 0; $y -lt 28; $y++) {
+        $lineTop = $rows[$y * 2]
+        $lineBot = $rows[$y * 2 + 1]
+        $yBase = $y * 96
+        $rowPart = 0.62 * ($y / 27.0)
+        for ($x = 0; $x -lt 96; $x++) {
+            $idx = $yBase + $x
+            $top[$idx] = [Convert]::ToInt32($lineTop[$x], 16)
+            $bot[$idx] = [Convert]::ToInt32($lineBot[$x], 16)
+            $hv = (([int64]$x * 73856093) -bxor ([int64]$y * 19349663)) -band 0xFFFFF
+            $thr[$idx] = $rowPart + 0.38 * ($hv / 1048575.0)
+        }
+    }
+    $glyphs = [char[]](@(48..57) + @(0xFF66..0xFF9D))
+    $glyphCount = $glyphs.Length
+    $sparkChars = @('*', '+', '.', ':')
+    $keysR = @(0, 150, 255, 60)
+    $keysG = @(225, 70, 65, 245)
+    $keysB = @(255, 255, 190, 130)
+    $shades = @(0.0, 0.34, 0.50, 0.70, 0.88, 1.0)
+    $rainFg = @(
+        '',
+        ($esc + '[38;2;25;95;55m'),
+        ($esc + '[38;2;35;130;72m'),
+        ($esc + '[38;2;52;180;98m'),
+        ($esc + '[38;2;85;232;128m'),
+        ($esc + '[38;2;175;255;200m')
+    )
+    $colOff = New-Object 'double[]' 96
+    $colSpeed = New-Object 'double[]' 96
+    $colTrailBase = New-Object 'int[]' 96
+    for ($x = 0; $x -lt 96; $x++) {
+        $colOff[$x] = ((($x * 73 + 19) % 97) / 97.0) * 30.0 - 10.0
+        $colSpeed[$x] = 1.1 + ((($x * 37 + 11) % 23) / 23.0) * 1.8
+        $colTrailBase[$x] = 5 + (($x * 17 + 5) % 8)
+    }
     try {
         $sig = '[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out int m); [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, int m);'
         $k = Add-Type -MemberDefinition $sig -Name NativeConsole -Namespace BannerNative -PassThru -ErrorAction Stop
@@ -482,28 +615,243 @@ function Show-Banner {
         $mode = 0
         if ($k::GetConsoleMode($h, [ref]$mode)) { [void]$k::SetConsoleMode($h, $mode -bor 4) }
     } catch {}
-    for ($line = 0; $line -lt 28; $line++) {
-        $top = $rows[$line * 2]
-        $bot = $rows[$line * 2 + 1]
-        $sb = New-Object System.Text.StringBuilder
-        for ($x = 0; $x -lt 96; $x++) {
-            $ti = [Convert]::ToInt32($top[$x], 16)
-            $bi = [Convert]::ToInt32($bot[$x], 16)
-            if ($ti -eq 0 -and $bi -eq 0) {
-                [void]$sb.Append($esc + '[0m ')
-            } elseif ($ti -eq 0) {
-                [void]$sb.Append($esc + '[0m[38;5;' + $palette[$bi] + 'm' + [char]0x2584)
-            } elseif ($bi -eq 0) {
-                [void]$sb.Append($esc + '[0m[38;5;' + $palette[$ti] + 'm' + [char]0x2580)
+    $frameMs = 75
+    $totalFrames = 40
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    [Console]::Out.Write($esc + '[?25l' + $esc + '[2J' + $esc + '[H')
+    try {
+        for ($frame = 0; $frame -lt $totalFrames; $frame++) {
+            if ($frame -lt 12) { $phase = 1 }
+            elseif ($frame -lt 19) { $phase = 2 }
+            elseif ($frame -lt 28) { $phase = 3 }
+            elseif ($frame -lt 35) { $phase = 4 }
+            else { $phase = 5 }
+            $pf = 1.0
+            $s31R = 0; $s31G = 240; $s31B = 255
+            $grayMode = $false
+            $rain = $false
+            $mf = 0
+            if ($phase -eq 1) {
+                $rp = ($frame + 1) / 12.0 * 1.03
+                if ($rp -gt 1.0) { $rp = 1.0 }
+                $glow = $rp - 0.085
+            } elseif ($phase -eq 2) {
+                $rowShift = New-Object 'int[]' 28
+                $rowInv = New-Object 'bool[]' 28
+                for ($y = 0; $y -lt 28; $y++) {
+                    $q = ($y * 37 + $frame * 53) % 11
+                    if ($q -lt 3) {
+                        $amp = (($y * 7 + $frame * 5) % 9) + 2
+                        if ((($y + $frame) % 2) -eq 0) { $rowShift[$y] = $amp } else { $rowShift[$y] = -$amp }
+                    }
+                    $rowInv[$y] = ((($y * 13 + $frame * 29) % 7) -eq 0)
+                }
+                $s31R = 255; $s31G = 255; $s31B = 255
+            } elseif ($phase -eq 3) {
+                $beamX = ($frame - 19) * 11 + 4
+                $bk = [int][math]::Floor((($frame - 19) / 9.0) * 4.0)
+                if ($bk -gt 3) { $bk = 3 }
+                $s31R = $keysR[$bk]; $s31G = $keysG[$bk]; $s31B = $keysB[$bk]
+            } elseif ($phase -eq 4) {
+                $rain = $true
+                $mf = $frame - 28
             } else {
-                [void]$sb.Append($esc + '[0m[38;5;' + $palette[$ti] + ';48;5;' + $palette[$bi] + 'm' + [char]0x2580)
+                $grayMode = $true
+                $rain = $true
+                $mf = $frame - 28
+                $pfArr = @(1.22, 0.55, 1.32, 0.70, 1.0)
+                $pf = $pfArr[$frame - 35]
             }
+            if ($rain) {
+                $colHead = New-Object 'int[]' 96
+                $colTrail = New-Object 'int[]' 96
+                for ($x = 0; $x -lt 96; $x++) {
+                    $hd = (($colOff[$x] + $mf * $colSpeed[$x]) % 32.0) - 5.0
+                    $colHead[$x] = [int][math]::Floor($hd)
+                    $tr = $colTrailBase[$x]
+                    if ($mf -gt 6) { $tr -= [int](($mf - 6) * 1.8) }
+                    if ($tr -lt 0) { $tr = 0 }
+                    $colTrail[$x] = $tr
+                }
+            }
+            $fgLut = New-Object 'string[,]' 32,6
+            $bgLut = New-Object 'string[,]' 32,6
+            for ($s = 0; $s -lt 32; $s++) {
+                if ($grayMode) {
+                    $kr = 235.0; $kg = 240.0; $kb = 250.0
+                } elseif ($s -eq 0) {
+                    $kr = 238.0; $kg = 244.0; $kb = 255.0
+                } elseif ($s -eq 31) {
+                    $kr = [double]$s31R; $kg = [double]$s31G; $kb = [double]$s31B
+                } else {
+                    $p = (($s - 1) * 4.0) / 30.0
+                    $k0 = [int][math]::Floor($p) % 4
+                    $k1 = ($k0 + 1) % 4
+                    $f = $p - [math]::Floor($p)
+                    $kr = $keysR[$k0] + ($keysR[$k1] - $keysR[$k0]) * $f
+                    $kg = $keysG[$k0] + ($keysG[$k1] - $keysG[$k0]) * $f
+                    $kb = $keysB[$k0] + ($keysB[$k1] - $keysB[$k0]) * $f
+                }
+                for ($lv = 1; $lv -le 5; $lv++) {
+                    $fct = $shades[$lv] * $pf
+                    $rr = [int]($kr * $fct); if ($rr -gt 255) { $rr = 255 }
+                    $gg = [int]($kg * $fct); if ($gg -gt 255) { $gg = 255 }
+                    $bb = [int]($kb * $fct); if ($bb -gt 255) { $bb = 255 }
+                    $fgLut[$s, $lv] = $rst + $esc + '[38;2;' + $rr + ';' + $gg + ';' + $bb + 'm'
+                    $bgLut[$s, $lv] = $esc + '[48;2;' + $rr + ';' + $gg + ';' + $bb + 'm'
+                }
+            }
+            $glowFg = $fgLut[31, 5]
+            $fout = New-Object System.Text.StringBuilder 40000
+            $dirty = $false
+            for ($y = 0; $y -lt 28; $y++) {
+                $yBase = $y * 96
+                $sliceShift = 0
+                $sliceInv = $false
+                $sliceHue = 0
+                if ($phase -eq 2) {
+                    $sliceShift = $rowShift[$y]
+                    $sliceInv = $rowInv[$y]
+                    $sliceHue = (($y * 3 + $frame * 5) % 30) + 1
+                }
+                $rowFlicker = $false
+                if ($phase -eq 5 -and (($y * 7 + $frame * 3) % 9) -eq 0) { $rowFlicker = $true }
+                for ($x = 0; $x -lt 96; $x++) {
+                    if ($phase -eq 1) {
+                        $idx = $yBase + $x
+                        if ($thr[$idx] -ge $rp) {
+                            if ((($x * 8191 + $y * 131 + $frame * 601) % 431) -eq 0) {
+                                [void]$fout.Append($rst).Append($glowFg).Append($sparkChars[($frame + $x + $y) % 4])
+                                $dirty = $true
+                            } elseif ($dirty) {
+                                [void]$fout.Append($rst).Append(' ')
+                                $dirty = $false
+                            } else {
+                                [void]$fout.Append(' ')
+                            }
+                            continue
+                        }
+                        $ti = $top[$idx]; $bi = $bot[$idx]
+                        if ($ti -eq 0 -and $bi -eq 0) {
+                            if ($dirty) { [void]$fout.Append($rst).Append(' '); $dirty = $false } else { [void]$fout.Append(' ') }
+                            continue
+                        }
+                        $hue = 0
+                        if ($thr[$idx] -gt $glow) { $hue = 31 }
+                    } elseif ($phase -eq 2) {
+                        $sx = $x + $sliceShift
+                        if ($sx -lt 0) { $sx += 96 } elseif ($sx -ge 96) { $sx -= 96 }
+                        $idx = $yBase + $sx
+                        $ti = $top[$idx]; $bi = $bot[$idx]
+                        if ($sliceInv) {
+                            if ($ti -gt 0) { $ti = 6 - $ti }
+                            if ($bi -gt 0) { $bi = 6 - $bi }
+                        }
+                        $hue = $sliceHue
+                    } elseif ($phase -eq 3) {
+                        $idx = $yBase + $x
+                        $ti = $top[$idx]; $bi = $bot[$idx]
+                        $hue = 1 + (($x * 3 + $y * 5 + $frame * 2) % 30)
+                        if ($x -ge ($beamX - 1) -and $x -le ($beamX + 1)) { $hue = 31 }
+                    } else {
+                        $idx = $yBase + $x
+                        $ti = $top[$idx]; $bi = $bot[$idx]
+                        if ($ti -eq 0 -and $bi -eq 0) {
+                            $emitted = $false
+                            if ($rain) {
+                                $tr = $colTrail[$x]
+                                if ($tr -gt 0) {
+                                    $d = $colHead[$x] - $y
+                                    if ($d -ge 0 -and $d -lt $tr) {
+                                        $cl = 5
+                                        if ($d -gt 0) {
+                                            $cl = 5 - [int][math]::Ceiling(($d * 4.0) / $tr)
+                                            if ($cl -lt 1) { $cl = 1 }
+                                        }
+                                        $gch = $glyphs[([int64]($x * 7 + $y * 13 + $frame * 3)) % $glyphCount]
+                                        [void]$fout.Append($rst).Append($rainFg[$cl]).Append($gch)
+                                        $dirty = $true
+                                        $emitted = $true
+                                    }
+                                }
+                            }
+                            if (-not $emitted) {
+                                if ((($x * 8191 + $y * 131 + $frame * 997) % 389) -eq 0) {
+                                    $gch = $glyphs[([int64]($x * 11 + $y * 17 + $frame * 5)) % $glyphCount]
+                                    [void]$fout.Append($rst).Append($rainFg[5]).Append($gch)
+                                    $dirty = $true
+                                } elseif ($dirty) {
+                                    [void]$fout.Append($rst).Append(' ')
+                                    $dirty = $false
+                                } else {
+                                    [void]$fout.Append(' ')
+                                }
+                            }
+                            continue
+                        }
+                        if ($phase -eq 4) {
+                            $hue = 1 + (($x * 3 + $y * 5 + $frame * 2) % 30)
+                        } else {
+                            $hue = 0
+                            if ($rowFlicker) {
+                                if ($ti -gt 1) { $ti-- }
+                                if ($bi -gt 1) { $bi-- }
+                            }
+                        }
+                    }
+                    if ($ti -eq 0 -and $bi -eq 0) {
+                        if ($dirty) { [void]$fout.Append($rst).Append(' '); $dirty = $false } else { [void]$fout.Append(' ') }
+                        continue
+                    }
+                    if ($ti -eq 0) {
+                        $fgCode = $fgLut[$hue, $bi]
+                        [void]$fout.Append($fgCode).Append($lowChar)
+                        $dirty = $true
+                    } elseif ($bi -eq 0) {
+                        $fgCode = $fgLut[$hue, $ti]
+                        [void]$fout.Append($fgCode).Append($upChar)
+                        $dirty = $true
+                    } else {
+                        $fgCode = $fgLut[$hue, $ti]
+                        $bgCode = $bgLut[$hue, $bi]
+                        [void]$fout.Append($fgCode).Append($bgCode).Append($upChar)
+                        $dirty = $true
+                    }
+                }
+                [void]$fout.Append($rst).Append("`r`n")
+                $dirty = $false
+            }
+            $wait = $frame * $frameMs - $sw.ElapsedMilliseconds
+            if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }
+            [Console]::Out.Write($esc + '[H' + $fout.ToString())
         }
-        Write-Host ($sb.ToString() + $esc + '[0m')
+        $fExact = @('', ($esc + '[38;2;8;8;8m'), ($esc + '[38;2;58;58;58m'), ($esc + '[38;2;98;98;98m'), ($esc + '[38;2;178;178;178m'), ($esc + '[38;2;238;238;238m'))
+        $bExact = @('', ($esc + '[48;2;8;8;8m'), ($esc + '[48;2;58;58;58m'), ($esc + '[48;2;98;98;98m'), ($esc + '[48;2;178;178;178m'), ($esc + '[48;2;238;238;238m'))
+        $final = New-Object System.Text.StringBuilder 40000
+        for ($y = 0; $y -lt 28; $y++) {
+            $yBase = $y * 96
+            for ($x = 0; $x -lt 96; $x++) {
+                $idx = $yBase + $x
+                $ti = $top[$idx]; $bi = $bot[$idx]
+                if ($ti -eq 0 -and $bi -eq 0) {
+                    [void]$final.Append($rst).Append(' ')
+                } elseif ($ti -eq 0) {
+                    [void]$final.Append($rst).Append($fExact[$bi]).Append($lowChar)
+                } elseif ($bi -eq 0) {
+                    [void]$final.Append($rst).Append($fExact[$ti]).Append($upChar)
+                } else {
+                    [void]$final.Append($rst).Append($fExact[$ti]).Append($bExact[$bi]).Append($upChar)
+                }
+            }
+            [void]$final.Append("`r`n")
+        }
+        [void]$final.Append("`r`n").Append(' ' * 36).Append($esc).Append('[38;2;128;128;128mHecho por: @psicoseado').Append($rst).Append("`r`n`r`n")
+        $wait = $totalFrames * $frameMs - $sw.ElapsedMilliseconds
+        if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }
+        [Console]::Out.Write($esc + '[H' + $final.ToString())
+    } finally {
+        [Console]::Out.Write($esc + '[0m' + $esc + '[?25h')
     }
-    Write-Host ''
-    Write-Host (' ' * 36 + 'Hecho por: @psicoseado') -ForegroundColor DarkGray
-    Write-Host ''
 }
 
 function Invoke-Main {
@@ -577,12 +925,12 @@ function Invoke-Main {
 
     $expires = (Get-Date).AddSeconds($total)
     Write-Host ''
-    Write-Step 'Iniciando desactivacion del antivirus...'
+    Show-Spinner 'Iniciando' 900
     $mins = ([math]::Round($total / 60.0, 1)).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)
-    Write-Step ("Tiempo seleccionado: {0} ({1} segundos / {2} minutos)" -f (Format-Duration $total), $total, $mins)
+    Write-Typewriter 'Iniciando desactivacion del antivirus...' 'Cyan' 8
+    Write-Typewriter ("Tiempo seleccionado: {0} ({1} segundos / {2} minutos)" -f (Format-Duration $total), $total, $mins) 'Gray' 6
     Write-Step ("Expira a las: {0:HH:mm:ss}" -f $expires)
     Write-Host ''
-
     Write-Step 'Desactivando Windows Defender...'
     $result = Disable-All $total
 
