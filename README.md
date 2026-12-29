@@ -2,16 +2,6 @@
 
 Script de PowerShell con interfaz de consola (TUI) que desactiva temporalmente Windows Defender y otros antivirus de terceros detectados en el equipo, y los reactiva automáticamente al terminar el tiempo indicado.
 
-```
- █████╗ ███╗   ██╗████████╗██╗██╗   ██╗██╗██████╗ ██╗   ██╗███████╗
-██╔══██╗████╗  ██║╚══██╔══╝██║██║   ██║██║██╔══██╗██║   ██║██╔════╝
-███████║██╔██╗ ██║   ██║   ██║██║   ██║██║██████╔╝██║   ██║███████╗
-██╔══██║██║╚██╗██║   ██║   ██║╚██╗ ██╔╝██║██╔══██╗██║   ██║╚════██║
-██║  ██║██║ ╚████║   ██║   ██║ ╚████╔╝ ██║██████╔╝╚██████╔╝███████║
-╚═╝  ╚═╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═══╝  ╚═╝╚═════╝  ╚═════╝ ╚══════╝
-                         DISABLER
-```
-
 ## Qué hace
 
 - Muestra un banner en consola y pregunta cuánto tiempo quieres desactivar la protección.
